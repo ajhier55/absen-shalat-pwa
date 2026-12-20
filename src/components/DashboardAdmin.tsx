@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  CreditCard,
   Download,
   FileSpreadsheet,
   FileText,
@@ -20,8 +21,9 @@ import {
   type RekapPeriodeRow,
   type SantriRecord,
 } from '../services/adminService'
+import { CetakBarcodeSantri } from './CetakBarcodeSantri'
 
-type AdminTab = 'rekap' | 'santri'
+type AdminTab = 'rekap' | 'santri' | 'barcode'
 
 function todayWita(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -184,7 +186,7 @@ export function DashboardAdmin() {
         <div>
           <h2 className="text-lg font-semibold text-white">Dashboard Admin</h2>
           <p className="text-xs text-slate-400">
-            Kelola database santri (manual & import Excel) serta unduh rekap harian, pekanan, dan bulanan.
+            Kelola database santri (manual &amp; import Excel), cetak ID Card barcode, serta unduh rekap harian, pekanan, dan bulanan.
           </p>
         </div>
 
@@ -198,7 +200,7 @@ export function DashboardAdmin() {
                 : 'border border-slate-700 bg-slate-800 text-slate-300'
             }`}
           >
-            Rekap & Ekspor
+            Rekap &amp; Ekspor
           </button>
           <button
             type="button"
@@ -210,6 +212,18 @@ export function DashboardAdmin() {
             }`}
           >
             Database Santri ({santriList.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('barcode')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium ${
+              tab === 'barcode'
+                ? 'bg-emerald-600 text-white'
+                : 'border border-slate-700 bg-slate-800 text-slate-300'
+            }`}
+          >
+            <CreditCard className="h-3.5 w-3.5" />
+            ID Card Barcode
           </button>
         </div>
       </div>
@@ -224,7 +238,7 @@ export function DashboardAdmin() {
         </p>
       )}
 
-      {tab === 'rekap' ? (
+      {tab === 'rekap' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -378,7 +392,9 @@ export function DashboardAdmin() {
             </table>
           </div>
         </div>
-      ) : (
+      )}
+
+      {tab === 'santri' && (
         <div className="space-y-4">
           {/* Import Excel & Template */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
@@ -529,6 +545,8 @@ export function DashboardAdmin() {
           </div>
         </div>
       )}
+
+      {tab === 'barcode' && <CetakBarcodeSantri santriList={santriList} />}
     </section>
   )
 }
