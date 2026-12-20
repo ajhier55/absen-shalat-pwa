@@ -9,7 +9,7 @@ import {
   Lock,
   X,
 } from 'lucide-react'
-import { DashboardPembina } from './components/DashboardPembina'
+import { DashboardAdmin } from './components/DashboardAdmin'
 import { pullMasterData, pushPendingScans } from './lib/syncBatch'
 import {
   enqueueScan,
@@ -20,7 +20,7 @@ import {
   type WaktuShalat,
 } from './db/offlineDb'
 
-type ViewMode = 'kiosk' | 'pembina'
+type ViewMode = 'kiosk' | 'admin'
 
 interface LastScanInfo {
   nis: string
@@ -30,9 +30,9 @@ interface LastScanInfo {
   status: string
 }
 
-const PEMBINA_PIN =
+const ADMIN_PIN =
   (import.meta.env.VITE_PEMBINA_PIN as string | undefined)?.trim() || '1234'
-const PIN_SESSION_KEY = 'absen_shalat_pembina_unlocked'
+const PIN_SESSION_KEY = 'absen_shalat_admin_unlocked'
 
 function formatWitaDateTime(date: Date): { tanggal: string; jam: string } {
   const tanggal = new Intl.DateTimeFormat('en-CA', {
@@ -157,9 +157,9 @@ export function App() {
 
   const { tanggal, jam } = formatWitaDateTime(now)
 
-  function handleOpenPembina() {
+  function handleOpenAdmin() {
     if (isUnlocked) {
-      setView('pembina')
+      setView('admin')
       return
     }
     setPinInput('')
@@ -169,19 +169,19 @@ export function App() {
 
   function handleSubmitPin(e?: React.FormEvent) {
     e?.preventDefault()
-    if (pinInput.trim() === PEMBINA_PIN) {
+    if (pinInput.trim() === ADMIN_PIN) {
       window.sessionStorage.setItem(PIN_SESSION_KEY, '1')
       setIsUnlocked(true)
       setPinModalOpen(false)
       setPinInput('')
       setPinError('')
-      setView('pembina')
+      setView('admin')
     } else {
-      setPinError('PIN Pembina tidak sesuai.')
+      setPinError('PIN Admin tidak sesuai.')
     }
   }
 
-  function handleLockPembina() {
+  function handleLockAdmin() {
     window.sessionStorage.removeItem(PIN_SESSION_KEY)
     setIsUnlocked(false)
     setView('kiosk')
@@ -324,7 +324,7 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Switcher Kiosk / Pembina */}
+            {/* Switcher Kiosk / Admin */}
             <div className="mr-1 inline-flex rounded-xl border border-slate-800 bg-slate-900/90 p-1">
               <button
                 type="button"
@@ -339,22 +339,22 @@ export function App() {
               </button>
               <button
                 type="button"
-                onClick={handleOpenPembina}
+                onClick={handleOpenAdmin}
                 className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  view === 'pembina'
+                  view === 'admin'
                     ? 'bg-emerald-600 text-white'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
                 {!isUnlocked && <Lock className="h-3 w-3" />}
-                Dashboard Pembina
+                Dashboard Admin
               </button>
             </div>
 
-            {view === 'pembina' && isUnlocked && (
+            {view === 'admin' && isUnlocked && (
               <button
                 type="button"
-                onClick={handleLockPembina}
+                onClick={handleLockAdmin}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-800/70 bg-amber-950/40 px-3 py-2 text-xs font-medium text-amber-200 hover:bg-amber-950/70"
               >
                 <Lock className="h-3.5 w-3.5" />
@@ -405,8 +405,8 @@ export function App() {
           </div>
         </header>
 
-        {view === 'pembina' ? (
-          <DashboardPembina />
+        {view === 'admin' ? (
+          <DashboardAdmin />
         ) : (
           <main className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Panel Scanner */}
@@ -506,7 +506,7 @@ export function App() {
         )}
       </div>
 
-      {/* Modal PIN Pembina */}
+      {/* Modal PIN Admin */}
       {pinModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <form
@@ -516,7 +516,7 @@ export function App() {
             <div className="flex items-center justify-between">
               <div className="inline-flex items-center gap-2 text-sm font-semibold text-white">
                 <Lock className="h-4 w-4 text-emerald-400" />
-                PIN Dashboard Pembina
+                PIN Dashboard Admin
               </div>
               <button
                 type="button"
@@ -528,7 +528,7 @@ export function App() {
             </div>
 
             <p className="mt-2 text-xs text-slate-400">
-              Masukkan PIN untuk membuka rekap, input manual, dan ekspor CSV.
+              Masukkan PIN untuk mengelola data santri (import Excel) dan ekspor rekap.
             </p>
 
             <input
