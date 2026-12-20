@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Html5Qrcode } from 'html5-qrcode'
+import { Html5Qrcode, Html5QrcodeScannerState } from 'html5-qrcode'
 import { Camera, CameraOff } from 'lucide-react'
 
 interface Props {
@@ -10,54 +10,89 @@ interface Props {
 export function QrCameraScanner({ active, onDetected }: Props) {
   const containerId = 'kiosk-qr-camera-reader'
   const scannerRef = useRef<Html5Qrcode | null>(null)
+  const onDetectedRef = useRef(onDetected)
   const lastScanRef = useRef<{ value: string; at: number }>({ value: '', at: 0 })
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!active) return
+    onDetectedRef.current = onDetected
+  }, [onDetected])
+
+  useEffect(() => {
+    if (!active) {
+      setRunning(false)
+      return
+    }
 
     let cancelled = false
+    let started = false
     const qr = new Html5Qrcode(containerId)
     scannerRef.current = qr
 
     setError('')
-    qr.start(
-      { facingMode: 'environment' },
-      { fps: 10, qrbox: { width: 220, height: 220 } },
-      (decodedText) => {
-        const nis = decodedText.trim()
-        if (!nis) return
-        const now = Date.now()
-        // Cegah pembacaan ganda dalam 2,5 detik
-        if (lastScanRef.current.value === nis && now - lastScanRef.current.at < 2500) {
+
+    const startScanner = async () => {
+      try {
+        await qr.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => {
+            if (cancelled) return
+            const nis = decodedText.trim()
+            if (!nis) return
+            const now = Date.now()
+            if (
+              lastScanRef.current.value === nis &&
+              now - lastScanRef.current.at < 2500
+            ) {
+              return
+            }
+            lastScanRef.current = { value: nis, at: now }
+            onDetectedRef.current(nis)
+          },
+          () => {
+            // Abaikan frame tanpa QR
+          }
+        )
+
+        if (cancelled) {
+          await safeStopAndClear(qr)
           return
         }
-        lastScanRef.current = { value: nis, at: now }
-        onDetected(nis)
-      },
-      () => {
-        // Abaikan frame kosong saat mencari QR
-      }
-    )
-      .then(() => {
-        if (!cancelled) setRunning(true)
-      })
-      .catch((err: unknown) => {
+
+        started = true
+        setRunning(true)
+      } catch (err: unknown) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Kamera tidak dapat diakses.')
+          const msg =
+            err instanceof Error
+              ? err.message
+              : typeof err === 'string'
+                ? err
+                : 'Kamera tidak dapat diakses.'
+          setError(msg)
         }
-      })
+      }
+    }
+
+    void startScanner()
 
     return () => {
       cancelled = true
       setRunning(false)
-      void qr
-        .stop()
-        .then(() => qr.clear())
-        .catch(() => {})
+      scannerRef.current = null
+      if (started) {
+        void safeStopAndClear(qr)
+      } else {
+        try {
+          qr.clear()
+        } catch {
+          // Abaikan jika belum ter-render
+        }
+      }
     }
-  }, [active, onDetected])
+  }, [active])
 
   return (
     <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/80 p-3">
@@ -70,10 +105,30 @@ export function QrCameraScanner({ active, onDetected }: Props) {
           )}
           Kamera Laptop / Webcam QR
         </span>
-        <span>{running ? 'Aktif' : 'Siap'}</span>
+        <span>{running ? 'Aktif' : 'Menyiapkan...'}</span>
       </div>
       <div id={containerId} className="overflow-hidden rounded-lg" />
       {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
     </div>
   )
+}
+
+async function safeStopAndClear(qr: Html5Qrcode): Promise<void> {
+  try {
+    const state = qr.getState()
+    if (
+      state === Html5QrcodeScannerState.SCANNING ||
+      state === Html5QrcodeScannerState.PAUSED
+    ) {
+      await qr.stop()
+    }
+  } catch {
+    // Abaikan jika scanner sudah berhenti
+  }
+
+  try {
+    qr.clear()
+  } catch {
+    // Abaikan error pembersihan DOM
+  }
 }
