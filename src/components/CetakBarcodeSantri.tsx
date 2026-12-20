@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import JsBarcode from 'jsbarcode'
+import QRCode from 'qrcode'
 import { jsPDF } from 'jspdf'
 import {
   Download,
@@ -21,7 +21,7 @@ const PESANTREN_NAME =
   (import.meta.env.VITE_PESANTREN_NAME as string | undefined)?.trim() ||
   'Pondok Pesantren Al Urwatul Wutsqaa'
 
-function drawIdCardCanvas(
+async function drawIdCardCanvas(
   canvas: HTMLCanvasElement,
   santri: SantriRecord,
   options: {
@@ -29,7 +29,7 @@ function drawIdCardCanvas(
     fotoImg?: HTMLImageElement | null
     pesantrenName: string
   }
-): void {
+): Promise<void> {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
@@ -93,11 +93,11 @@ function drawIdCardCanvas(
   ctx.font = '600 17px system-ui, -apple-system, sans-serif'
   ctx.fillText('KARTU ABSEN SHALAT SANTRI', 118, 84)
 
-  // Bagian tengah: data santri
+  // Bagian tengah: foto + identitas santri
   const fotoX = 36
-  const fotoY = 132
-  const fotoW = 148
-  const fotoH = 172
+  const fotoY = 136
+  const fotoW = 160
+  const fotoH = 196
 
   ctx.save()
   ctx.beginPath()
@@ -113,7 +113,7 @@ function drawIdCardCanvas(
     ctx.fillStyle = '#132c42'
     ctx.fillRect(fotoX, fotoY, fotoW, fotoH)
     ctx.fillStyle = '#e2e8f0'
-    ctx.font = '700 64px system-ui, -apple-system, sans-serif'
+    ctx.font = '700 72px system-ui, -apple-system, sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText(
@@ -132,60 +132,81 @@ function drawIdCardCanvas(
   ctx.roundRect(fotoX, fotoY, fotoW, fotoH, 16)
   ctx.stroke()
 
-  const infoX = 208
+  const infoX = 224
   ctx.fillStyle = '#fbbf24'
-  ctx.font = '700 18px monospace'
-  ctx.fillText(`NIS: ${santri.nis}`, infoX, 164)
+  ctx.font = '700 20px monospace'
+  ctx.fillText(`NIS: ${santri.nis}`, infoX, 174)
 
   ctx.fillStyle = '#ffffff'
-  ctx.font = '700 38px system-ui, -apple-system, sans-serif'
+  ctx.font = '700 40px system-ui, -apple-system, sans-serif'
   const namaPendek =
-    santri.nama.length > 26 ? `${santri.nama.slice(0, 26)}…` : santri.nama
-  ctx.fillText(namaPendek, infoX, 218)
+    santri.nama.length > 22 ? `${santri.nama.slice(0, 22)}…` : santri.nama
+  ctx.fillText(namaPendek, infoX, 230)
 
   ctx.fillStyle = '#cbd5e1'
-  ctx.font = '500 23px system-ui, -apple-system, sans-serif'
-  ctx.fillText(`Asrama: ${santri.asrama || '-'}`, infoX, 262)
+  ctx.font = '500 24px system-ui, -apple-system, sans-serif'
+  ctx.fillText(`Asrama: ${santri.asrama || '-'}`, infoX, 276)
 
   ctx.fillStyle = '#94a3b8'
-  ctx.font = '500 17px system-ui, -apple-system, sans-serif'
-  ctx.fillText('Status: Aktif • Scan di Kiosk Shalat', infoX, 296)
+  ctx.font = '500 18px system-ui, -apple-system, sans-serif'
+  ctx.fillText('Status: Aktif • Scan QR di Kiosk Shalat', infoX, 316)
 
-  // Bagian bawah: barcode CODE128
-  const barX = 36
-  const barY = 334
-  const barW = CANVAS_W - 72
-  const barH = 266
+  // Panel QR Code di sisi kanan bawah
+  const qrBoxX = 720
+  const qrBoxY = 342
+  const qrBoxSize = 254
 
   ctx.fillStyle = '#ffffff'
   ctx.beginPath()
-  ctx.roundRect(barX, barY, barW, barH, 18)
+  ctx.roundRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 20)
   ctx.fill()
 
-  const barcodeCanvas = document.createElement('canvas')
+  const qrCanvas = document.createElement('canvas')
   try {
-    JsBarcode(barcodeCanvas, santri.nis, {
-      format: 'CODE128',
-      width: 4,
-      height: 152,
-      displayValue: true,
-      fontSize: 32,
-      margin: 12,
-      background: '#ffffff',
-      lineColor: '#0f172a',
+    await QRCode.toCanvas(qrCanvas, santri.nis, {
+      width: 214,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#0f172a',
+        light: '#ffffff',
+      },
     })
-    ctx.drawImage(
-      barcodeCanvas,
-      barX + 24,
-      barY + 14,
-      barW - 48,
-      barH - 28
-    )
+    ctx.drawImage(qrCanvas, qrBoxX + 20, qrBoxY + 14)
+    ctx.fillStyle = '#0f172a'
+    ctx.font = '700 18px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText(santri.nis, qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize - 10)
+    ctx.textAlign = 'left'
   } catch {
     ctx.fillStyle = '#dc2626'
-    ctx.font = '600 22px monospace'
-    ctx.fillText(`NIS tidak valid: ${santri.nis}`, barX + 28, barY + 140)
+    ctx.font = '600 18px monospace'
+    ctx.fillText('QR Error', qrBoxX + 24, qrBoxY + 120)
   }
+
+  // Catatan singkat di kiri bawah
+  const noteX = 36
+  const noteY = 362
+  const noteW = 656
+  const noteH = 234
+
+  ctx.fillStyle = 'rgba(7, 27, 41, 0.72)'
+  ctx.beginPath()
+  ctx.roundRect(noteX, noteY, noteW, noteH, 18)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.25)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+
+  ctx.fillStyle = '#34d399'
+  ctx.font = '700 20px system-ui, -apple-system, sans-serif'
+  ctx.fillText('PANDUAN ABSENSI SHALAT', noteX + 28, noteY + 46)
+
+  ctx.fillStyle = '#e2e8f0'
+  ctx.font = '500 20px system-ui, -apple-system, sans-serif'
+  ctx.fillText('1. Arahkan QR Code ke kamera/scanner kiosk.', noteX + 28, noteY + 94)
+  ctx.fillText('2. Tunggu bunyi konfirmasi & nama tampil.', noteX + 28, noteY + 136)
+  ctx.fillText('3. Simpan kartu dengan baik di asrama.', noteX + 28, noteY + 178)
 }
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -219,14 +240,16 @@ function IdCardPreview({
     void Promise.all([
       loadImage(logoUrl),
       loadImage(santri.foto_url ?? ''),
-    ]).then(([logoImg, fotoImg]) => {
+    ]).then(async ([logoImg, fotoImg]) => {
       if (!active || !canvasRef.current) return
-      drawIdCardCanvas(canvasRef.current, santri, {
+      await drawIdCardCanvas(canvasRef.current, santri, {
         logoImg,
         fotoImg,
         pesantrenName,
       })
-      setDataUrl(canvasRef.current.toDataURL('image/png'))
+      if (active && canvasRef.current) {
+        setDataUrl(canvasRef.current.toDataURL('image/png'))
+      }
     })
 
     return () => {
@@ -238,7 +261,7 @@ function IdCardPreview({
     if (!dataUrl) return
     const link = document.createElement('a')
     link.href = dataUrl
-    link.download = `id-card-santri-${santri.nis}.png`
+    link.download = `id-card-qr-santri-${santri.nis}.png`
     link.click()
   }
 
@@ -250,7 +273,7 @@ function IdCardPreview({
       format: [CARD_WIDTH_MM, CARD_HEIGHT_MM],
     })
     pdf.addImage(dataUrl, 'PNG', 0, 0, CARD_WIDTH_MM, CARD_HEIGHT_MM)
-    pdf.save(`id-card-santri-${santri.nis}.pdf`)
+    pdf.save(`id-card-qr-santri-${santri.nis}.pdf`)
   }
 
   return (
@@ -260,7 +283,7 @@ function IdCardPreview({
         {dataUrl && (
           <img
             src={dataUrl}
-            alt={`ID Card ${santri.nama}`}
+            alt={`ID Card QR ${santri.nama}`}
             className="h-full w-full object-cover"
           />
         )}
@@ -350,7 +373,7 @@ export function CetakBarcodeSantri({
         const santri = filtered[i]
         const fotoImg = await loadImage(santri.foto_url ?? '')
         const tempCanvas = document.createElement('canvas')
-        drawIdCardCanvas(tempCanvas, santri, {
+        await drawIdCardCanvas(tempCanvas, santri, {
           logoImg,
           fotoImg,
           pesantrenName: PESANTREN_NAME,
@@ -362,7 +385,7 @@ export function CetakBarcodeSantri({
         pdf.addImage(imgData, 'PNG', 0, 0, CARD_WIDTH_MM, CARD_HEIGHT_MM)
       }
 
-      pdf.save(`id-card-santri-${asrama === 'ALL' ? 'semua' : asrama}.pdf`)
+      pdf.save(`id-card-qr-santri-${asrama === 'ALL' ? 'semua' : asrama}.pdf`)
     } finally {
       setExportingPdf(false)
     }
@@ -373,10 +396,10 @@ export function CetakBarcodeSantri({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
         <div>
           <h3 className="text-sm font-semibold text-white">
-            Desain ID Card CR80 (85,6 × 54 mm) • {filtered.length} santri
+            Desain ID Card QR Code CR80 (85,6 × 54 mm) • {filtered.length} santri
           </h3>
           <p className="text-xs text-slate-400">
-            Header logo pesantren di atas, data santri di tengah, dan barcode <code>nis</code> di bawah.
+            Header logo pesantren di atas, data santri di tengah, dan QR Code berisi <code>nis</code> di bawah.
           </p>
         </div>
 
