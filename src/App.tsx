@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   RefreshCw,
   CloudUpload,
@@ -7,9 +7,11 @@ import {
   Volume2,
   VolumeX,
   Lock,
+  Camera,
   X,
 } from 'lucide-react'
 import { DashboardAdmin } from './components/DashboardAdmin'
+import { QrCameraScanner } from './components/QrCameraScanner'
 import { pullMasterData, pushPendingScans } from './lib/syncBatch'
 import {
   enqueueScan,
@@ -104,6 +106,7 @@ export function App() {
   const [nisInput, setNisInput] = useState<string>('')
   const [kodePos, setKodePos] = useState<string>('tablet_utama')
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true)
+  const [cameraScanEnabled, setCameraScanEnabled] = useState<boolean>(false)
   const [pendingCount, setPendingCount] = useState<number>(0)
   const [syncing, setSyncing] = useState<boolean>(false)
   const [pulling, setPulling] = useState<boolean>(false)
@@ -114,14 +117,14 @@ export function App() {
   const scanInputRef = useRef<HTMLInputElement | null>(null)
   const pinInputRef = useRef<HTMLInputElement | null>(null)
 
-  async function refreshPendingCount() {
+  const refreshPendingCount = useCallback(async () => {
     try {
       const pending = await getPendingScans()
       setPendingCount(pending.length)
     } catch {
       // Pertahankan nilai terakhir jika IndexedDB belum siap
     }
-  }
+  }, [])
 
   useEffect(() => {
     void refreshPendingCount()
@@ -141,13 +144,13 @@ export function App() {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [])
+  }, [refreshPendingCount])
 
   useEffect(() => {
-    if (view === 'kiosk' && !pinModalOpen) {
+    if (view === 'kiosk' && !pinModalOpen && !cameraScanEnabled) {
       scanInputRef.current?.focus()
     }
-  }, [view, pinModalOpen])
+  }, [view, pinModalOpen, cameraScanEnabled])
 
   useEffect(() => {
     if (pinModalOpen) {
@@ -159,6 +162,7 @@ export function App() {
 
   function handleOpenAdmin() {
     if (isUnlocked) {
+      setCameraScanEnabled(false)
       setView('admin')
       return
     }
@@ -175,6 +179,7 @@ export function App() {
       setPinModalOpen(false)
       setPinInput('')
       setPinError('')
+      setCameraScanEnabled(false)
       setView('admin')
     } else {
       setPinError('PIN Admin tidak sesuai.')
@@ -259,54 +264,65 @@ export function App() {
     }
   }
 
+  const recordNisScan = useCallback(
+    async (rawNis: string, sumber: 'scanner' | 'kamera' = 'scanner') => {
+      const nis = rawNis.trim()
+      if (!nis) return
+
+      const scanTime = new Date()
+      const { tanggal: tglScan, jam: jamScan } = formatWitaDateTime(scanTime)
+      const pos = kodePos.trim() || 'tablet_utama'
+
+      try {
+        const [{ waktuShalat, status }, santri] = await Promise.all([
+          resolveWaktuShalat(scanTime),
+          findSantriByNis(nis),
+        ])
+
+        await enqueueScan({
+          client_uuid: crypto.randomUUID(),
+          nis,
+          tanggal: tglScan,
+          waktu_shalat: waktuShalat,
+          jam_scan: `${tglScan}T${jamScan.replace(/\./g, ':')}+08:00`,
+          status,
+          pos_id: pos,
+          sync_status: 'pending',
+        })
+
+        setLastScan({
+          nis,
+          nama: santri?.nama ?? `Santri ${nis}`,
+          asrama: santri?.asrama ?? 'Belum ada di cache',
+          waktuShalat,
+          status,
+        })
+
+        await refreshPendingCount()
+        setNisInput('')
+        setIsErrorMsg(false)
+        setStatusMessage(
+          `Tercatat via ${sumber} di antrean lokal (${pos}).`
+        )
+        playBeep(soundEnabled, false)
+      } catch (err) {
+        setIsErrorMsg(true)
+        setStatusMessage(
+          err instanceof Error ? err.message : 'Gagal menyimpan scan ke lokal.'
+        )
+        playBeep(soundEnabled, true)
+      } finally {
+        if (!cameraScanEnabled) {
+          scanInputRef.current?.focus()
+        }
+      }
+    },
+    [cameraScanEnabled, kodePos, refreshPendingCount, soundEnabled]
+  )
+
   async function handleCatatScan(e?: React.FormEvent) {
     e?.preventDefault()
-    const nis = nisInput.trim()
-    if (!nis) return
-
-    const scanTime = new Date()
-    const { tanggal: tglScan, jam: jamScan } = formatWitaDateTime(scanTime)
-    const pos = kodePos.trim() || 'tablet_utama'
-
-    try {
-      const [{ waktuShalat, status }, santri] = await Promise.all([
-        resolveWaktuShalat(scanTime),
-        findSantriByNis(nis),
-      ])
-
-      await enqueueScan({
-        client_uuid: crypto.randomUUID(),
-        nis,
-        tanggal: tglScan,
-        waktu_shalat: waktuShalat,
-        jam_scan: `${tglScan}T${jamScan.replace(/\./g, ':')}+08:00`,
-        status,
-        pos_id: pos,
-        sync_status: 'pending',
-      })
-
-      setLastScan({
-        nis,
-        nama: santri?.nama ?? `Santri ${nis}`,
-        asrama: santri?.asrama ?? 'Belum ada di cache',
-        waktuShalat,
-        status,
-      })
-
-      await refreshPendingCount()
-      setNisInput('')
-      setIsErrorMsg(false)
-      setStatusMessage(`Tercatat di antrean lokal (${pos}).`)
-      playBeep(soundEnabled, false)
-    } catch (err) {
-      setIsErrorMsg(true)
-      setStatusMessage(
-        err instanceof Error ? err.message : 'Gagal menyimpan scan ke lokal.'
-      )
-      playBeep(soundEnabled, true)
-    } finally {
-      scanInputRef.current?.focus()
-    }
+    await recordNisScan(nisInput, 'scanner')
   }
 
   return (
@@ -418,7 +434,7 @@ export function App() {
                 htmlFor="nis-scanner"
                 className="block text-sm font-medium text-slate-300"
               >
-                Arahkan Barcode ID Card Santri (Auto-Focus Scanner)
+                Arahkan QR Code ID Card Santri (Auto-Focus Scanner / Kamera)
               </label>
 
               <input
@@ -432,6 +448,11 @@ export function App() {
                 className="mt-4 w-full rounded-xl border-2 border-emerald-500/80 bg-[#071122] px-4 py-4 font-mono text-xl text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
               />
 
+              <QrCameraScanner
+                active={view === 'kiosk' && !pinModalOpen && cameraScanEnabled}
+                onDetected={(nis) => void recordNisScan(nis, 'kamera')}
+              />
+
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-sm text-slate-400">
                   <span>Kode Pos:</span>
@@ -443,7 +464,20 @@ export function App() {
                   />
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setCameraScanEnabled((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                      cameraScanEnabled
+                        ? 'border-emerald-500 bg-emerald-950/70 text-emerald-300'
+                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    {cameraScanEnabled ? 'Kamera aktif' : 'Kamera QR'}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setSoundEnabled((v) => !v)}
@@ -498,7 +532,7 @@ export function App() {
                 </div>
               ) : (
                 <p className="text-sm text-slate-500">
-                  Menunggu scan barcode pertama di tablet...
+                  Menunggu scan QR / barcode pertama di tablet...
                 </p>
               )}
             </div>
